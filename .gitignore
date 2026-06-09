@@ -10,3 +10,16 @@
 
 # Other
 Cargo.lock
+
+# Test data and output artifacts
+*.fasta
+*.fastq
+*.fa
+*.fq
+*.gz
+!tests/**
+
+# Backup and development files
+*.backup
+OPTIMIZATION_REPORT.md
+src/main_new.rs

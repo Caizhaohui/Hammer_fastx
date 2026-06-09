@@ -1,6 +1,8 @@
 use anyhow::Result;
 use clap::Parser;
-use std::process::{Command, Stdio}; // For executing external commands
+use std::process::{Command, Stdio};
+use tracing::{error, info};
+use tracing_subscriber::FmtSubscriber;
 
 // ==================================================================================
 // 模块声明 (Module declarations) - 已被移除
@@ -25,6 +27,9 @@ use std::process::{Command, Stdio}; // For executing external commands
 struct Cli {
     #[command(subcommand)]
     command: Commands,
+    
+    #[arg(short = 'v', long, global = true, help = "Enable verbose logging (debug level)")]
+    verbose: bool,
 }
 
 #[derive(Parser, Debug)]
@@ -74,10 +79,30 @@ enum Commands{
 }
 
 fn main() -> Result<()> {
-    // FIX: Changed Cli.parse() to Cli::parse()
     let cli = Cli::parse();
+    
+    // 初始化日志系统
+    let log_level = if cli.verbose { 
+        tracing::Level::DEBUG 
+    } else { 
+        tracing::Level::INFO 
+    };
+    
+    let subscriber = FmtSubscriber::builder()
+        .with_max_level(log_level)
+        .with_target(false)
+        .with_thread_ids(false)
+        .with_file(false)
+        .with_line_number(false)
+        .compact()
+        .finish();
+    
+    tracing::subscriber::set_global_default(subscriber)
+        .expect("Failed to set tracing subscriber");
 
-    match cli.command {
+    info!("Starting Hammer_fastx v{}", env!("CARGO_PKG_VERSION"));
+
+    let result = match cli.command {
         Commands::DemuxAll(args) => pipeline::run(args),
         Commands::MergePE(args) => merge_pe::run(args),
         Commands::DemuxOnly(args) => demux::run(args),
@@ -89,8 +114,14 @@ fn main() -> Result<()> {
         Commands::NsCount(args) => ns_count::run(args),
         Commands::DNA2AA(args) => dna2aa::run(args),
         Commands::CountAA(args) => count_aa::run(args),
-        Commands::FindSeq(args) => find_seq::run(args), // <-- 新添加的分支
+        Commands::FindSeq(args) => find_seq::run(args),
+    };
+    
+    if let Err(e) = &result {
+        error!("Command failed: {:?}", e);
     }
+    
+    result
 }
 
 // ==================================================================================
@@ -1022,7 +1053,10 @@ mod stats {
                         total_len += len as u64;
                         if len < min_len { min_len = len; }
                         if len > max_len { max_len = len; }
-                        let seq = String::from_utf8(record.seq().to_vec()).unwrap().trim().to_uppercase();
+                        let seq = String::from_utf8(record.seq().to_vec())
+                            .unwrap_or_else(|_| String::from("INVALID_SEQUENCE"))
+                            .trim()
+                            .to_uppercase();
                         *seq_counts.entry(seq).or_insert(0) += 1;
                     }
                 }
@@ -1035,7 +1069,10 @@ mod stats {
                         total_len += len as u64;
                         if len < min_len { min_len = len; }
                         if len > max_len { max_len = len; }
-                        let seq = String::from_utf8(record.seq().to_vec()).unwrap().trim().to_uppercase();
+                        let seq = String::from_utf8(record.seq().to_vec())
+                            .unwrap_or_else(|_| String::from("INVALID_SEQUENCE"))
+                            .trim()
+                            .to_uppercase();
                         *seq_counts.entry(seq).or_insert(0) += 1;
                     }
                 }

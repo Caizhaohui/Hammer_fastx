@@ -40,13 +40,11 @@ cargo install --path .
 
 ### 外部依赖
 
-### 1. 完整工作流示例
-
 ```bash
-# fastp（建议使用 conda）
+# 安装 fastp
 conda install -c bioconda fastp
 
-# flash2（建议使用 conda）
+# 安装 flash2
 conda install -c bioconda flash2
 ```
 
@@ -63,7 +61,7 @@ hammer_fastx --help
 - `flash2`：包装 flash2 进行合并
 - `stats`：统计 FASTA/FASTQ 基本信息
 - `filter`：按长度过滤（支持批量或拼接）
-- `merge_file`：多文件合并（支持随机化/进度/并发，支持 FASTQ→FASTA）
+- `merge_file`：多文件合并（支持随机化、进度与并发；支持 FASTQ→FASTA）
 - `Ns_count`：N 区域锚定比对与组合统计
 - `DNA2AA`：DNA FASTA 批量翻译到 AA FASTA
 - `count_AA`：参考蛋白突变统计（并行）
@@ -320,11 +318,11 @@ NAAATGCTTT,NAA,TTT,1
 ```
 - 反向互补示例：当读段中出现 `GCAT`（`ATGC` 的反向互补）时，会归一到正向窗口并计数
 
-### 2. 分步处理示例
+### 2. 分步处理示例（小写子命令名）
 
 ```bash
-# 步骤1: 使用Fastp进行质控
-hammer_fastx Fastp \
+# 步骤1: 使用 fastp 进行质控
+hammer_fastx fastp \
     --in1 raw_data/sample_R1.fastq.gz \
     --in2 raw_data/sample_R2.fastq.gz \
     --out1 clean_data/sample_R1.clean.fq.gz \
@@ -333,8 +331,8 @@ hammer_fastx Fastp \
     --json reports/fastp_report.json \
     --threads 8
 
-# 步骤2: 使用Flash2合并质控后的双端数据
-hammer_fastx Flash2 \
+# 步骤2: 使用 flash2 合并质控后的双端数据
+hammer_fastx flash2 \
     --in1 clean_data/sample_R1.clean.fq.gz \
     --in2 clean_data/sample_R2.clean.fq.gz \
     --out merged/sample \
@@ -352,12 +350,12 @@ hammer_fastx demux_only \
 
 ```bash
 # 统计序列文件信息
-hammer_fastx Stats \
+hammer_fastx stats \
     --input demultiplexed/*.fasta \
     --output stats.csv
 
 # 根据序列长度过滤文件
-hammer_fastx Filter \
+hammer_fastx filter \
     --input demultiplexed \
     --output filtered \
     --min-length 200 \
