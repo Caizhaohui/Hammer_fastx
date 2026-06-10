@@ -594,6 +594,57 @@ mod common {
             Err(e) => Err(e.into()),
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use tempfile::NamedTempFile;
+        use std::io::Write;
+        use flate2::write::GzEncoder;
+        use flate2::Compression;
+        use std::fs;
+
+        #[test]
+        fn test_detect_fasta() -> Result<()> {
+            let mut f = NamedTempFile::new()?;
+            f.write_all(b">seq1\nACGT\n")?;
+            assert_eq!(detect_format(f.path())?, Format::Fasta);
+            Ok(())
+        }
+
+        #[test]
+        fn test_detect_fastq() -> Result<()> {
+            let mut f = NamedTempFile::new()?;
+            f.write_all(b"@read1\nACGT\n+\n!!!!\n")?;
+            assert_eq!(detect_format(f.path())?, Format::Fastq);
+            Ok(())
+        }
+
+        #[test]
+        fn test_detect_gz_fasta() -> Result<()> {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join("test.fasta.gz");
+            let file = fs::File::create(&path)?;
+            let mut enc = GzEncoder::new(file, Compression::default());
+            enc.write_all(b">seq1\nACGT\n")?;
+            enc.finish()?;
+            assert_eq!(detect_format(&path)?, Format::Fasta);
+            Ok(())
+        }
+
+        #[test]
+        fn test_detect_empty_file() {
+            let f = NamedTempFile::new().unwrap();
+            let result = detect_format(f.path());
+            assert!(result.is_err());
+        }
+
+        #[test]
+        fn test_detect_missing_file() {
+            let result = detect_format(std::path::Path::new("/nonexistent/file.fasta"));
+            assert!(result.is_err());
+        }
+    }
 }
 
 // ==================================================================================
@@ -1100,6 +1151,42 @@ mod stats {
         print_stats_table(&all_stats);
         Ok(())
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::path::Path;
+
+        #[test]
+        fn test_sample_name_fasta() {
+            assert_eq!(get_sample_name(Path::new("dir/sample.fasta")), "sample");
+        }
+
+        #[test]
+        fn test_sample_name_fastq_gz() {
+            assert_eq!(get_sample_name(Path::new("dir/sample.fastq.gz")), "sample");
+        }
+
+        #[test]
+        fn test_sample_name_fa_gz() {
+            assert_eq!(get_sample_name(Path::new("dir/sample.fa.gz")), "sample");
+        }
+
+        #[test]
+        fn test_sample_name_fq() {
+            assert_eq!(get_sample_name(Path::new("dir/sample.fq")), "sample");
+        }
+
+        #[test]
+        fn test_sample_name_fna() {
+            assert_eq!(get_sample_name(Path::new("dir/data.fna")), "data");
+        }
+
+        #[test]
+        fn test_sample_name_no_ext() {
+            assert_eq!(get_sample_name(Path::new("dir/sample")), "sample");
+        }
+    }
 }
 
 // ==================================================================================
@@ -1333,8 +1420,56 @@ mod filter {
             eprintln!("✔ Total records written: {}", total_records);
         }
         // No 'else' needed, as clap's 'input_mode' group ensures one branch is taken
-        
+
         Ok(())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::path::Path;
+
+        #[test]
+        fn test_output_filename_fasta() {
+            let (name, should) = get_output_filename(Path::new("input.fasta")).unwrap();
+            assert_eq!(name, "input_filtered.fasta");
+            assert!(should);
+        }
+
+        #[test]
+        fn test_output_filename_fastq_gz() {
+            let (name, should) = get_output_filename(Path::new("reads.fastq.gz")).unwrap();
+            assert_eq!(name, "reads_filtered.fastq.gz");
+            assert!(should);
+        }
+
+        #[test]
+        fn test_output_filename_fa() {
+            let (name, should) = get_output_filename(Path::new("data.fa")).unwrap();
+            assert_eq!(name, "data_filtered.fa");
+            assert!(should);
+        }
+
+        #[test]
+        fn test_output_filename_fq() {
+            let (name, should) = get_output_filename(Path::new("seqs.fq")).unwrap();
+            assert_eq!(name, "seqs_filtered.fq");
+            assert!(should);
+        }
+
+        #[test]
+        fn test_output_filename_txt() {
+            let (name, should) = get_output_filename(Path::new("notes.txt")).unwrap();
+            assert_eq!(name, "notes_filtered.txt");
+            assert!(!should);
+        }
+
+        #[test]
+        fn test_output_filename_fna() {
+            let (name, should) = get_output_filename(Path::new("ref.fna")).unwrap();
+            assert_eq!(name, "ref_filtered.fna");
+            assert!(should);
+        }
     }
 }
 
@@ -1818,6 +1953,66 @@ mod ns_count {
         println!("\n✔ All alignment tasks are complete.");
         Ok(())
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        // --- find_n_blocks tests ---
+        #[test]
+        fn test_n_blocks_none() {
+            assert_eq!(find_n_blocks(b"ATCGATCG"), vec![]);
+        }
+
+        #[test]
+        fn test_n_blocks_single() {
+            assert_eq!(find_n_blocks(b"ATCGNNNNATCG"), vec![(4, 4)]);
+        }
+
+        #[test]
+        fn test_n_blocks_two_separate() {
+            let result = find_n_blocks(b"NNNATCGNNNATCG");
+            assert_eq!(result, vec![(0, 3), (7, 3)]);
+        }
+
+        #[test]
+        fn test_n_blocks_trailing() {
+            assert_eq!(find_n_blocks(b"ATCGNNN"), vec![(4, 3)]);
+        }
+
+        #[test]
+        fn test_n_blocks_all_n() {
+            assert_eq!(find_n_blocks(b"NNNNNN"), vec![(0, 6)]);
+        }
+
+        // --- calculate_anchor_indices tests ---
+        #[test]
+        fn test_anchor_indices_basic() {
+            let n_blocks = vec![(3, 4)]; // N-block from pos 3, length 4
+            let indices = calculate_anchor_indices(&n_blocks, 10, 2);
+            // Upstream: [1, 2] (3-2=1 .. 3)
+            // Downstream: [7, 8] (3+4=7 .. min(7+2,10)=9)
+            assert!(indices.contains(&1));
+            assert!(indices.contains(&2));
+            assert!(indices.contains(&7));
+            assert!(indices.contains(&8));
+            assert!(!indices.contains(&0));
+            assert!(!indices.contains(&9));
+        }
+
+        #[test]
+        fn test_anchor_indices_multiple_blocks() {
+            let n_blocks = vec![(2, 1), (6, 1)];
+            let indices = calculate_anchor_indices(&n_blocks, 10, 2);
+            // First block (2,1): upstream [0,1], downstream [3,4]
+            // Second block (6,1): upstream [4,5], downstream [7,8]
+            assert!(indices.contains(&0));
+            assert!(indices.contains(&1));
+            assert!(indices.contains(&3));
+            assert!(indices.contains(&7));
+            assert!(indices.contains(&8));
+        }
+    }
 }
 
 // ==================================================================================
@@ -2081,6 +2276,60 @@ mod dna2aa {
         println!("\n🎉 All files processed successfully! Total time: {:.2?}", start_time.elapsed());
         println!("Results are in: {}", args.output.display());
         Ok(())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn test_codon_table_size() {
+            let table = build_codon_table();
+            assert_eq!(table.len(), 64, "Standard genetic code has 64 codons");
+        }
+
+        #[test]
+        fn test_codon_table_stop_codons() {
+            let table = build_codon_table();
+            assert_eq!(table.get(b"TAA"), Some(&b'*'));
+            assert_eq!(table.get(b"TAG"), Some(&b'*'));
+            assert_eq!(table.get(b"TGA"), Some(&b'*'));
+        }
+
+        #[test]
+        fn test_codon_table_start_codon() {
+            let table = build_codon_table();
+            assert_eq!(table.get(b"ATG"), Some(&b'M'));
+        }
+
+        #[test]
+        fn test_codon_table_specific() {
+            let table = build_codon_table();
+            assert_eq!(table.get(b"TGG"), Some(&b'W')); // Trp
+            assert_eq!(table.get(b"TTT"), Some(&b'F')); // Phe
+            assert_eq!(table.get(b"TGG"), Some(&b'W'));
+        }
+
+        #[test]
+        fn test_translate_simple() {
+            let table = build_codon_table();
+            let result = translate_to_stop(b"ATGTGG", &table);
+            assert_eq!(result, b"MW".to_vec()); // Met-Trp
+        }
+
+        #[test]
+        fn test_translate_stops_at_taa() {
+            let table = build_codon_table();
+            let result = translate_to_stop(b"ATGTGGTAA", &table);
+            assert_eq!(result, b"MW".to_vec()); // Stops at TAA, not included
+        }
+
+        #[test]
+        fn test_translate_incomplete_codon() {
+            let table = build_codon_table();
+            let result = translate_to_stop(b"ATGA", &table); // 4 bases, last base dropped
+            assert_eq!(result, b"M".to_vec());
+        }
     }
 }
 
@@ -2445,6 +2694,112 @@ mod count_aa {
         println!("\n🎉 All files have been processed. Total time: {:.2?}", main_start_time.elapsed());
         Ok(())
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::sync::atomic::Ordering;
+
+        fn make_aa_counts(len: usize) -> Vec<DashMap<u8, AtomicU64>> {
+            (0..len).map(|_| DashMap::new()).collect()
+        }
+
+        #[test]
+        fn test_analyze_exact_match() {
+            let ref_seq = b"MDSLKIRSNFKGLRNYKLPVL".to_vec(); // 20 AA
+            let table = make_aa_counts(ref_seq.len());
+            let total_reads = AtomicU64::new(0);
+            let total_valid = AtomicU64::new(0);
+            let protected = HashSet::new();
+
+            let read = fasta::Record::with_attrs("read1", None, b"MDSLKIRSNF");
+
+            analyze_chunk(&ref_seq, vec![read], &protected, 6, &table, &total_reads, &total_valid);
+
+            assert_eq!(total_reads.load(Ordering::Relaxed), 1);
+            assert_eq!(total_valid.load(Ordering::Relaxed), 1);
+            // Position 0 should have M=1
+            assert_eq!(table[0].get(&b'M').unwrap().load(Ordering::Relaxed), 1);
+        }
+
+        #[test]
+        fn test_analyze_single_mutation() {
+            // ref:  MDSLKIRSNFKGLRNYKLPVL (21 AA)
+            // read: MDSLKIRSNFKGLRNAKLPVL — position 15 mutated (Y->A), outside match_len=6
+            let ref_seq = b"MDSLKIRSNFKGLRNYKLPVL".to_vec();
+            let table = make_aa_counts(ref_seq.len());
+            let total_reads = AtomicU64::new(0);
+            let total_valid = AtomicU64::new(0);
+            let protected = HashSet::new();
+
+            // First 6 chars match ref: "MDSLKI" matches ref[0..6]
+            // Only position 15 differs: Y -> A (1 mutation, outside match segment)
+            let read = fasta::Record::with_attrs("read1", None, b"MDSLKIRSNFKGLRNAKLPVL");
+
+            analyze_chunk(&ref_seq, vec![read], &protected, 6, &table, &total_reads, &total_valid);
+
+            assert_eq!(total_reads.load(Ordering::Relaxed), 1);
+            assert_eq!(total_valid.load(Ordering::Relaxed), 1); // 1 mutation <= 1, still valid
+        }
+
+        #[test]
+        fn test_analyze_protected_site_violation() {
+            // ref:  MDSLKIRSNFKGLRNYKLPVL (21 AA)
+            // Protect position 15 (Y). Read mutates position 15: Y->A
+            let ref_seq = b"MDSLKIRSNFKGLRNYKLPVL".to_vec();
+            let mut protected = HashSet::new();
+            protected.insert(15); // position 15 is protected
+
+            let table = make_aa_counts(ref_seq.len());
+            let total_reads = AtomicU64::new(0);
+            let total_valid = AtomicU64::new(0);
+
+            // Mutate position 15: Y -> A (outside match_len=6)
+            let read = fasta::Record::with_attrs("read1", None, b"MDSLKIRSNFKGLRNAKLPVL");
+
+            analyze_chunk(&ref_seq, vec![read], &protected, 6, &table, &total_reads, &total_valid);
+
+            assert_eq!(total_reads.load(Ordering::Relaxed), 1);
+            assert_eq!(total_valid.load(Ordering::Relaxed), 0); // rejected
+            assert!(table[0].is_empty(), "No counts should be recorded for rejected read");
+        }
+
+        #[test]
+        fn test_analyze_two_mutations() {
+            // ref:  MDSLKIRSNFKGLRNYKLPVL (21 AA)
+            // Mutations at positions 15 and 18 (both outside match_len=6)
+            let ref_seq = b"MDSLKIRSNFKGLRNYKLPVL".to_vec();
+            let table = make_aa_counts(ref_seq.len());
+            let total_reads = AtomicU64::new(0);
+            let total_valid = AtomicU64::new(0);
+            let protected = HashSet::new();
+
+            // Position 15: Y->A, Position 18: P->A
+            let read = fasta::Record::with_attrs("read1", None, b"MDSLKIRSNFKGLRNAKLAVL");
+
+            analyze_chunk(&ref_seq, vec![read], &protected, 6, &table, &total_reads, &total_valid);
+
+            assert_eq!(total_reads.load(Ordering::Relaxed), 1);
+            assert_eq!(total_valid.load(Ordering::Relaxed), 0); // 2 mutations > 1, not valid
+        }
+
+        #[test]
+        fn test_analyze_no_match() {
+            let ref_seq = b"MDSLKIRSNF".to_vec();
+            let table = make_aa_counts(ref_seq.len());
+            let total_reads = AtomicU64::new(0);
+            let total_valid = AtomicU64::new(0);
+            let protected = HashSet::new();
+
+            let read = fasta::Record::with_attrs("read1", None, b"ZZZZZZ");
+
+            analyze_chunk(&ref_seq, vec![read], &protected, 6, &table, &total_reads, &total_valid);
+
+            assert_eq!(total_reads.load(Ordering::Relaxed), 1);
+            assert_eq!(total_valid.load(Ordering::Relaxed), 0);
+            assert!(table[0].is_empty());
+        }
+    }
 }mod find_seq {
     use super::common::{detect_format, Format};
     use anyhow::Result;
@@ -2564,5 +2919,107 @@ mod count_aa {
             per_read.insert(w_rc);
         }
         for w in per_read { *counts.entry(w).or_insert(0) += 1; }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        // --- revcomp tests ---
+        #[test]
+        fn test_revcomp_atcg() {
+            assert_eq!(revcomp("ATCG"), "CGAT");
+        }
+
+        #[test]
+        fn test_revcomp_all_bases() {
+            assert_eq!(revcomp("AATTCCGG"), "CCGGAATT");
+        }
+
+        #[test]
+        fn test_revcomp_n() {
+            assert_eq!(revcomp("AN"), "NT");
+        }
+
+        #[test]
+        fn test_revcomp_empty() {
+            assert_eq!(revcomp(""), "");
+        }
+
+        #[test]
+        fn test_revcomp_unknown() {
+            assert_eq!(revcomp("ATX"), "NAT");
+        }
+
+        #[test]
+        fn test_revcomp_palindrome() {
+            assert_eq!(revcomp("ATAT"), "ATAT");
+        }
+
+        // --- find_all tests ---
+        #[test]
+        fn test_find_all_two_matches() {
+            assert_eq!(find_all("ABCABC", "ABC"), vec![0, 3]);
+        }
+
+        #[test]
+        fn test_find_all_overlapping() {
+            assert_eq!(find_all("AAA", "AA"), vec![0, 1]);
+        }
+
+        #[test]
+        fn test_find_all_not_found() {
+            assert_eq!(find_all("ATCG", "GG"), vec![]);
+        }
+
+        #[test]
+        fn test_find_all_entire_string() {
+            assert_eq!(find_all("ATCG", "ATCG"), vec![0]);
+        }
+
+        // --- process_seq tests ---
+        #[test]
+        fn test_process_seq_forward_match() {
+            let mut counts: HashMap<String, usize> = HashMap::new();
+            process_seq("XXATCGYYY", "ATCG", "CGAT", 2, 3, &mut counts);
+            assert_eq!(counts.get("XXATCGYYY"), Some(&1));
+        }
+
+        #[test]
+        fn test_process_seq_rc_match_safe() {
+            let mut counts: HashMap<String, usize> = HashMap::new();
+            // "AAACGATTTT" contains CGAT (RC of ATCG) at pos 3
+            // For RC match: left = idx - down, right = idx + motif.len() + up
+            // left = 3 - 2 = 1, right = 3 + 4 + 2 = 9 => window = seq[1..9] = "AACGATTT"
+            // revcomp("AACGATTT") = "AAATCGTT"
+            process_seq("AAACGATTTT", "ATCG", "CGAT", 2, 2, &mut counts);
+            assert!(!counts.is_empty(), "RC match should produce an entry");
+            // Check that the RC-normalized window is present
+            let has_rc = counts.keys().any(|k| k.contains("ATCG") || k.contains("CGAT"));
+            assert!(has_rc, "Should contain motif in RC-normalized window");
+        }
+
+        #[test]
+        fn test_process_seq_boundary_clipped() {
+            let mut counts: HashMap<String, usize> = HashMap::new();
+            // ATCG at pos 0 with up=2: left = 0-2 = -2 < 0, so excluded
+            process_seq("ATCGYYY", "ATCG", "CGAT", 2, 3, &mut counts);
+            assert!(counts.is_empty(), "Boundary-clipped match should be excluded");
+        }
+
+        #[test]
+        fn test_process_seq_dedup_per_read() {
+            let mut counts: HashMap<String, usize> = HashMap::new();
+            // "AAATCGAAAATCGAA" has ATCG at positions 2 and 9
+            // With up=1, down=1:
+            // pos 2: left=1, right=2+4+1=7 -> "AATCGA" (6 chars)
+            // pos 9: left=8, right=9+4+1=14 -> "AATCGA" (6 chars)
+            // Same window -> deduplicated to 1 entry via per_read HashSet
+            process_seq("AAATCGAAAATCGAA", "ATCG", "CGAT", 1, 1, &mut counts);
+            assert_eq!(counts.len(), 1, "Two identical windows deduplicated to 1");
+            // The count should be 1 (per_read HashSet deduplicates before inserting)
+            let total: usize = counts.values().sum();
+            assert_eq!(total, 1);
+        }
     }
 }
